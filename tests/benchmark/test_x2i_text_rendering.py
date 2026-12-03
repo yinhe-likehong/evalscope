@@ -707,17 +707,30 @@ class TestOneIGScoringCore:
     def test_clean_ocr_hallucinations(self):
         assert oneig_scoring.clean_ocr_hallucinations('READ\nNo text recognized.') == 'READ'
 
-    def test_text_fragment_counts(self):
-        counts = oneig_scoring.text_fragment_counts(
+    def test_text_counts_merged_ground_truth(self):
+        # Official protocol: the merged ground truth is compared with each OCR reply.
+        # Two fragments 'Hello World' + '出口A换乘2号线' merge into one string.
+        counts = oneig_scoring.text_counts(
             ['Hello World', '出口A换乘2号线'],
-            ['Hello World', '出口A换乘2号'],
+            'Hello World 出口A换乘2号线',
             max_edit_distance=100.0,
         )
-        assert counts['ed'] == (0 + 1, 2)  # exact match ED 0; zh ED 1
-        assert counts['cr'] == (1, 2)  # first fragment complete
-        # WAC spans all fragments: en words 2/2 plus zh chars 7/8.
-        assert counts['wac'] == (9, 10)
+        # The merged GT contains CJK, so the official preprocessing joins every token
+        # into one character sequence: 'HelloWorld出口A换乘2号线' (18 chars).
+        assert counts['ed'] == (0, 1)
+        assert counts['cr'] == (1, 1)
+        assert counts['wac'] == (18, 18)
         assert counts['max_edit_distance'] == 100.0
+
+    def test_text_counts_blank_ocr_vs_perfect_render(self):
+        # Reviewer finding: a blank render must not outscore a perfect one.
+        blank = oneig_scoring.text_counts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], '', max_edit_distance=100.0)
+        perfect = oneig_scoring.text_counts(['A', 'B', 'C', 'D', 'E', 'F', 'G'], 'A B C D E F G', max_edit_distance=100.0)
+        blank_score = oneig_scoring.text_composite_score(blank['ed'][0], blank['cr'][0], blank['wac'][0] / blank['wac'][1], 100.0)
+        perfect_score = oneig_scoring.text_composite_score(perfect['ed'][0], perfect['cr'][0], perfect['wac'][0] / perfect['wac'][1], 100.0)
+        # Blank OCR: ED = 13 over the space-preserving English string, CR 0, WAC 0.
+        assert blank_score == 0.87  # 1 - 13/100
+        assert perfect_score == 1.0  # ED 0, CR 1
 
     def test_text_composite_score(self):
         # Official composite: full match on CR -> full score regardless of ED.

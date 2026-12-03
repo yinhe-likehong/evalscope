@@ -89,48 +89,36 @@ def levenshtein(a: str, b: str) -> int:
     return previous[-1]
 
 
-def text_fragment_counts(gt_fragments: list, ocr_fragments: list, max_edit_distance: float) -> dict:
-    """Official Text quantities over the cleaned fragment pairs.
+def text_counts(gt_fragments: list, ocr_text: str, max_edit_distance: float) -> dict:
+    """Official Text quantities for one image.
 
-    Returns the corpus accumulators for one image: ``{'ed': (ed_sum, fragments),
-    'cr': (matches, fragments), 'wac': (matched_tokens, gt_tokens)}``. Fragments are
-    matched pairwise by position; a missing OCR fragment scores its full ground truth
-    as edit distance (the official flow always yields one OCR per fragment).
+    The official evaluator preprocesses the whole ground truth (the text_content cell,
+    whose fragments become one merged string once the repr punctuation is stripped) and
+    compares every per-subimage OCR reply against it. With one generated image per
+    prompt there is a single OCR reply, so the counts are one pair:
+    ``{'ed': (distance, 1), 'cr': (match, 1), 'wac': (matched_tokens, gt_tokens),
+    'max_edit_distance': MAX_ED}``.
     """
     from collections import Counter
 
-    ed_sum = 0.0
-    cr_matches = 0
-    wac_matched = 0
-    wac_gt = 0
-    pair_count = max(len(gt_fragments), len(ocr_fragments))
-    if pair_count == 0:
-        return {}
-    for index in range(pair_count):
-        gt_raw = gt_fragments[index] if index < len(gt_fragments) else ''
-        ocr_raw = ocr_fragments[index] if index < len(ocr_fragments) else ''
-        gt_text = preprocess_string(gt_raw)
-        ocr_text = preprocess_string(clean_ocr_hallucinations(ocr_raw))
-        gt_has_cjk = bool(re.search(r'[一-龥]', gt_text))
-        if gt_has_cjk:
-            gt_tokens = list(gt_text)
-            ocr_tokens = list(ocr_text)
-        else:
-            gt_tokens = gt_text.split()
-            ocr_tokens = ocr_text.split()
-        distance = levenshtein(gt_text, ocr_text)
-        ed_sum += distance
-        if distance == 0:
-            cr_matches += 1
-        if gt_tokens:
-            gt_counter = Counter(gt_tokens)
-            ocr_counter = Counter(ocr_tokens)
-            wac_matched += sum((gt_counter & ocr_counter).values())
-            wac_gt += len(gt_tokens)
+    merged_gt = ' '.join(str(fragment) for fragment in gt_fragments)
+    gt_text = preprocess_string(merged_gt)
+    ocr_text = preprocess_string(clean_ocr_hallucinations(ocr_text))
+    if re.search(r'[一-龥]', gt_text):
+        gt_tokens = list(gt_text)
+        ocr_tokens = list(ocr_text)
+    else:
+        gt_tokens = gt_text.split()
+        ocr_tokens = ocr_text.split()
+    distance = levenshtein(gt_text, ocr_text)
+    completion = 1.0 if distance == 0 else 0.0
+    gt_counter = Counter(gt_tokens)
+    ocr_counter = Counter(ocr_tokens)
+    matched = sum((gt_counter & ocr_counter).values())
     return {
-        'ed': (ed_sum, pair_count),
-        'cr': (cr_matches, pair_count),
-        'wac': (wac_matched, wac_gt),
+        'ed': (distance, 1),
+        'cr': (completion, 1),
+        'wac': (matched, len(gt_tokens)),
         'max_edit_distance': max_edit_distance,
     }
 

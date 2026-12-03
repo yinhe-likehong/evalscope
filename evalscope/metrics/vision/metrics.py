@@ -697,7 +697,7 @@ class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
         from evalscope.metrics.vision.oneig_scoring import (
             TEXT_MAX_EDIT_DISTANCE,
             detect_language_safe,
-            text_fragment_counts,
+            text_counts,
         )
 
         results = []
@@ -709,12 +709,14 @@ class OneIGTextScore(_OneIGVisionJudgeMixin, _TextRenderingMetric):
                     raise ValueError('The target is not a text fragment list.')
                 language = detect_language_safe(' '.join(str(f) for f in fragments))
                 max_ed = TEXT_MAX_EDIT_DISTANCE.get(language, 100.0)
+                # The official cap is 256 for long ground truths; using a single cap
+                # keeps the cached judge model's GenerateConfig consistent across samples.
                 raw_ocr = self._ask(
                     image_path,
                     self.OCR_PROMPT,
-                    max_tokens=256 if sum(len(str(f).split()) for f in fragments) > 60 else 128,
+                    max_tokens=256,
                 )
-                counts = text_fragment_counts(fragments, [raw_ocr], max_ed)
+                counts = text_counts(fragments, raw_ocr, max_ed)
                 max_ed_used = counts.pop('max_edit_distance')
                 ed_sum, frag_count = counts['ed']
                 cr = counts['cr'][0] / frag_count
